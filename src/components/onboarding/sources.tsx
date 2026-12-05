@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useMe } from "@/hooks/use-me";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -27,10 +27,22 @@ type Item = SourceRef & { state: "uploading" | "ready" | "error"; removing?: boo
 /** «Dale tus fuentes»: web, documents, pasted text, Drive and a way into the CRM import. Reading runs in the background. */
 export function SourcesStep({
   depth,
+  notes = "",
+  hint,
+  ai = { ok: true, reason: null },
+  aiKeyStep,
   onStarted,
   onSkip,
 }: {
   depth: Depth;
+  /** The three core answers as notes for the reading (onboarding-v3 D2); empty when not answered. */
+  notes?: string;
+  /** One line that changes with the declared maturity (D3). */
+  hint?: string;
+  /** Whether the company's own AI key is usable (D5): without it the reading is blocked, the rest goes on. */
+  ai?: { ok: boolean; reason: string | null };
+  /** The key step (AiKeyCard), shown above the sources while the key is not usable. */
+  aiKeyStep?: ReactNode;
   onStarted: (jobId: string, sources: string[]) => void;
   onSkip?: () => void;
 }) {
@@ -154,11 +166,16 @@ export function SourcesStep({
         url && `Web · ${url}`,
         ...ready.map((x) => x.name),
         text.trim() ? "Texto pegado" : "",
+        notes ? "Tus respuestas" : "",
       ].filter(Boolean) as string[];
       const refs = ready.map(({ kind, ref, name }) => ({ kind, ref, name }));
-      const r = await start({
-        data: { kind: "onboarding_read", input: { depth, url, text, sources: refs } },
-      });
+      const input = {
+        depth,
+        url,
+        text: [notes, text].filter((t) => t.trim()).join("\n\n"),
+        sources: refs,
+      };
+      const r = await start({ data: { kind: "onboarding_read", input } });
       onStarted(r.jobId, sources);
     } catch (e) {
       toast.error(errorText(e));
@@ -178,10 +195,12 @@ export function SourcesStep({
     />
   );
   const cost = readingCost(depth, !!url.trim());
-  const empty = !url.trim() && !text.trim() && !ready.length;
+  const empty = !url.trim() && !text.trim() && !ready.length && !notes;
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_18rem]">
       <div className="space-y-6">
+        {!ai.ok && ai.reason && aiKeyStep}
+        {hint && <p className="text-sm text-ink-mid">{hint}</p>}
         <div>
           <label htmlFor="ob-url" className="smallcaps text-ink-mid">
             Web, blog o LinkedIn de la empresa
@@ -293,6 +312,11 @@ export function SourcesStep({
               {quit(() => setText(""))}
             </li>
           )}
+          {notes && (
+            <li className="flex flex-wrap items-center gap-2">
+              Tus respuestas <span className="text-ink-faint">pendiente</span>
+            </li>
+          )}
           {empty && <li className="text-ink-faint">Aún nada. Con la web basta para empezar.</li>}
         </ul>
         {items.length > 0 && (
@@ -307,20 +331,29 @@ export function SourcesStep({
           {cost > 0 ? `${cost.toFixed(2)} en fuentes de pago` : "sin coste en fuentes de pago"}
           {depth === "deep" ? ", más el debate de los C-Levels" : ""}.
         </p>
-        <Button className="mt-4 w-full" disabled={empty || busy || uploading} onClick={go}>
+        <Button
+          className="mt-4 w-full"
+          disabled={empty || busy || uploading || !ai.ok}
+          onClick={go}
+        >
           {busy ? "Lanzando…" : uploading ? "Subiendo documentos…" : "Que Nokko lo lea"}
         </Button>
+        {!ai.ok && ai.reason && (
+          <p role="status" className="mt-2 text-xs text-destructive">
+            {ai.reason}
+          </p>
+        )}
         <p className="mt-2 text-xs text-ink-mid">
           Corre en segundo plano: puedes salir y te aviso al terminar.
         </p>
         {onSkip && (
           <div className="mt-6 border-t border-hairline pt-4">
             <Button variant="outline" className="w-full" disabled={busy} onClick={onSkip}>
-              Hacer solo el diagnóstico
+              Seguir sin lectura
             </Button>
             <p className="mt-2 text-xs text-ink-mid">
-              Sin fuentes, Nokko no te propone ICP ni posicionamiento: los completas después en
-              Estrategia.
+              Con tus tres respuestas te propongo un ICP para aprobar; segmentos, mensajes y
+              objetivos los completas después en Estrategia.
             </p>
           </div>
         )}
